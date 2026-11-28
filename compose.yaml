@@ -1,0 +1,73 @@
+name: eece503m-marketplace
+services:
+  marketplace-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: marketplace
+      POSTGRES_USER: marketplace
+      POSTGRES_PASSWORD: ${MARKETPLACE_DB_PASSWORD:?set MARKETPLACE_DB_PASSWORD in .env}
+    volumes:
+      - marketplace-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marketplace -d marketplace"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    networks: [private]
+
+  gateway-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${GATEWAY_DB_PASSWORD:?set GATEWAY_DB_PASSWORD in .env}
+    volumes:
+      - gateway-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    networks: [private]
+
+  gateway:
+    build: ./services/gateway
+    environment:
+      DATABASE_URL: postgresql+psycopg://gateway:${GATEWAY_DB_PASSWORD}@gateway-db:5432/gateway
+      SECRET_KEY: ${GATEWAY_SECRET_KEY:?set GATEWAY_SECRET_KEY in .env}
+    depends_on:
+      gateway-db:
+        condition: service_healthy
+    networks: [private]
+    # Intentionally no published port: only marketplace can reach the gateway.
+
+  marketplace:
+    build: ./services/marketplace
+    environment:
+      DATABASE_URL: postgresql+psycopg://marketplace:${MARKETPLACE_DB_PASSWORD}@marketplace-db:5432/marketplace
+      SECRET_KEY: ${MARKETPLACE_SECRET_KEY:?set MARKETPLACE_SECRET_KEY in .env}
+      PAYMENT_GATEWAY_URL: http://gateway:5001
+    depends_on:
+      marketplace-db:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${MARKETPLACE_PORT:-5000}:5000"
+    networks: [private]
+
+  frontend:
+    build: ./frontend
+    environment:
+      MARKETPLACE_API_PROXY_TARGET: http://marketplace:5000
+    depends_on: [marketplace]
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
+    networks: [private]
+
+networks:
+  private:
+
+volumes:
+  marketplace-db-data:
+  gateway-db-data:

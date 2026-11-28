@@ -1,0 +1,12 @@
+openapi: 3.0.3
+info:
+  title: Marketplace API — scaffold only
+  version: 0.1.0
+  description: Only the health endpoint exists. Every added endpoint must be documented.
+paths:
+  /api/health:
+    get:
+      summary: Public liveness endpoint
+      responses:
+        '200':
+          description: Service running (not a readiness/security check)

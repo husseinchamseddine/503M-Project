@@ -1,0 +1,12 @@
+openapi: 3.0.3
+info:
+  title: Payment Gateway Simulator API — scaffold only
+  version: 0.1.0
+  description: Charge endpoint has not yet been implemented.
+paths:
+  /health:
+    get:
+      summary: Internal liveness endpoint
+      responses:
+        '200':
+          description: Service running
