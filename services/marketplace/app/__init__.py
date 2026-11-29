@@ -1,4 +1,6 @@
 import os
+import logging
+from werkzeug.exceptions import HTTPException
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 
@@ -13,6 +15,8 @@ def create_app(test_config=None):
         SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///:memory:"),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SECRET_KEY=os.getenv("SECRET_KEY"),
+        COOKIE_SECURE=os.getenv("COOKIE_SECURE", "false").lower() == "true",
+        MAX_CONTENT_LENGTH=64 * 1024,
     )
     if test_config:
         app.config.update(test_config)
@@ -20,4 +24,21 @@ def create_app(test_config=None):
 
     from .routes.health import bp as health_bp
     app.register_blueprint(health_bp)
+    from .routes.accounts import bp as accounts_bp
+    from .security.auth import enforce_request
+    from .seed import seed_accounts
+    app.register_blueprint(accounts_bp)
+    app.before_request(enforce_request)
+    app.cli.add_command(seed_accounts)
+    app.logger.setLevel(logging.INFO)
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        return {"error": error.description}, error.code
+
+    @app.errorhandler(500)
+    def internal_error(error):
+        db.session.rollback()
+        return {"error": "Internal server error"}, 500
+
     return app

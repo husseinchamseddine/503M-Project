@@ -1,0 +1,131 @@
+"""Opaque sessions, CSRF and central request enforcement."""
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
+from flask import current_app, g, request, abort
+from sqlalchemy import select, text, update
+from .. import db
+from ..models import User, Session, SellerProfile
+from .policy import decide
+
+COOKIE = "marketplace_sid"
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def csrf_token(token):
+    return hmac.new(current_app.config["SECRET_KEY"].encode(),
+                    ("csrf:" + token).encode(), hashlib.sha256).hexdigest()
+
+
+def subject_for(user):
+    profile = db.session.get(SellerProfile, user.id)
+    return {"id": user.id, "roles": [user.account_type] + (["SELLER"] if profile else []),
+            "verified": bool(profile and profile.verification_status == "VERIFIED"),
+            "suspended": user.suspended, "must_change_credentials": user.must_change_credentials}
+
+
+def audit(event, action, decision=None, policy=None, actor=None, resource=None):
+    # Structured container logs survive application transaction rollbacks. Never log credentials.
+    import json
+    current_app.logger.info(json.dumps({"event": event, "action": action, "decision": decision,
+        "policy": policy, "actor_id": actor, "resource": resource,
+        "request_id": getattr(g, "request_id", None), "time": now().isoformat()}))
+
+
+def protected(action, resource_loader=None):
+    """Declare the authorization action for a route; missing declarations deny by default."""
+    def decorate(fn):
+        fn.security_action = action
+        fn.security_resource = resource_loader
+        return fn
+    return decorate
+
+
+def enforce_request():
+    g.request_id = secrets.token_hex(16)
+    g.user = None
+    g.subject = None
+    g.token = None
+    # Health is intentionally a liveness-only public endpoint, still policy checked.
+    if request.endpoint != "health.health":
+        token = request.cookies.get(COOKIE, "")
+        if token and len(token) <= 128:
+            session = db.session.get(Session, digest(token))
+            if session and session.revoked_at is None and session.expires_at > now():
+                user = db.session.get(User, session.user_id)
+                if user and not user.suspended:
+                    g.user, g.token, g.subject = user, token, subject_for(user)
+    fn = current_app.view_functions.get(request.endpoint)
+    action = getattr(fn, "security_action", None)
+    loader = getattr(fn, "security_resource", None)
+    # Check coarse role before loading protected resources; ABAC follows on trusted attributes.
+    if loader:
+        import json
+        from pathlib import Path
+        try:
+            matrix = json.loads(Path(__file__).with_name("permissions.json").read_text())
+            coarse = {action: dict(matrix[action], policies=[])}
+            ok, policy = decide(subject=g.subject, action=action, matrix=coarse)
+            if not ok:
+                audit("authorization", action, "deny", policy, getattr(g.user, "id", None))
+                abort(403 if g.user else 401)
+            resource = loader(**(request.view_args or {}))
+        except Exception as exc:
+            from werkzeug.exceptions import HTTPException
+            if isinstance(exc, HTTPException):
+                audit("authorization", action, "deny", "resource_unavailable", getattr(g.user, "id", None))
+                raise
+            audit("authorization", action, "deny", "fail_closed", getattr(g.user, "id", None))
+            abort(403)
+    else:
+        resource = None
+    allowed, policy = decide(subject=g.subject, action=action, resource=resource)
+    if not allowed:
+        audit("authorization", action, "deny", policy, getattr(g.user, "id", None))
+        abort(403 if g.user or policy == "fail_closed" else 401)
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if not request.is_json:
+            audit("authorization", action, "deny", "json_required", getattr(g.user, "id", None))
+            abort(415)
+        if g.token and not hmac.compare_digest(request.headers.get("X-CSRF-Token", ""), csrf_token(g.token)):
+            audit("authorization", action, "deny", "csrf", g.user.id)
+            abort(403)
+    audit("authorization", action, "allow", policy, getattr(g.user, "id", None))
+
+
+def create_session(user):
+    token = secrets.token_urlsafe(32)
+    db.session.add(Session(token_hash=digest(token), user_id=user.id, expires_at=now()+timedelta(hours=8)))
+    return token
+
+
+def set_cookie(response, token):
+    response.set_cookie(COOKIE, token, httponly=True, samesite="Strict", path="/",
+                        secure=current_app.config["COOKIE_SECURE"], max_age=28800)
+    return response
+
+
+def revoke_all(user_id):
+    db.session.execute(update(Session).where(Session.user_id == user_id, Session.revoked_at.is_(None)).values(revoked_at=now()))
+
+
+def rate_limit(scope, key, limit, seconds=60):
+    # PostgreSQL atomic UPSERT, shared by all workers; committed independently of request success.
+    bucket = int(now().timestamp()) // seconds
+    key_hash = digest(key)
+    with db.engine.begin() as conn:
+        count = conn.execute(text("""INSERT INTO rate_limits(scope, key_hash, bucket, hits)
+            VALUES (:scope,:key,:bucket,1) ON CONFLICT(scope,key_hash,bucket)
+            DO UPDATE SET hits=rate_limits.hits+1 RETURNING hits"""),
+            {"scope":scope,"key":key_hash,"bucket":bucket}).scalar_one()
+    if count > limit:
+        audit("rate_limit", scope, "deny", "rate_limit", getattr(g.user, "id", None))
+        abort(429)

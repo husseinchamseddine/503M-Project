@@ -1,0 +1,47 @@
+"""Create demo identities once; never reset an existing account's credentials."""
+import secrets
+import click
+from flask.cli import with_appcontext
+from sqlalchemy import select, text
+from werkzeug.security import generate_password_hash
+from . import db
+from .models import User, SellerProfile
+
+
+@click.command("seed-accounts")
+@with_appcontext
+def seed_accounts():
+    db.session.execute(text("SELECT pg_advisory_xact_lock(503002)"))
+    created = []
+    specs = [
+        ("admin@example.test", "Default Admin", "ADMIN", None),
+        ("finance@example.test", "Finance Officer", "FINANCE", None),
+        ("buyer@example.test", "Demo Buyer", "BUYER", None),
+        ("verified@example.test", "Verified Seller", "BUYER", "VERIFIED"),
+        ("unverified@example.test", "Unverified Seller", "BUYER", "UNVERIFIED"),
+    ]
+    for email, name, kind, verification in specs:
+        query = select(User).where(User.account_type == "ADMIN") if kind == "ADMIN" else select(User).where(User.email == email)
+        existing = db.session.execute(query).scalars().first()
+        if existing:
+            if existing.account_type != kind:
+                raise click.ClickException("Seed email already in use; refusing to change account role")
+            if verification and not db.session.get(SellerProfile, existing.id):
+                raise click.ClickException("Seed seller email already in use; refusing to promote account")
+            continue
+        # Do not silently promote existing accounts; this is initial local seed only.
+        if db.session.execute(select(User).where(User.email == email)).scalars().first():
+            raise click.ClickException("Seed email already in use; refusing to change account role")
+        secret = secrets.token_urlsafe(24)
+        user = User(email=email, full_name=name, phone="0000000000", account_type=kind,
+                    password_hash=generate_password_hash(secret), must_change_credentials=kind == "ADMIN")
+        db.session.add(user)
+        db.session.flush()
+        if verification:
+            db.session.add(SellerProfile(user_id=user.id, store_name=name, verification_status=verification))
+        created.append((email, secret, user.id))
+    db.session.commit()
+    for email, secret, uid in created:
+        click.echo(f"{email}  id={uid}  password={secret}")
+    if not created:
+        click.echo("Seed accounts already exist. No credentials reset.")
