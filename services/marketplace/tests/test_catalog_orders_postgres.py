@@ -30,6 +30,8 @@ def shop():
     clients = {}
     for name, (uid, email) in ids.items():
         c = app.test_client()
+        # Distinct simulated source per test fixture avoids cross-test IP buckets.
+        c.environ_base['REMOTE_ADDR'] = '10.' + '.'.join(str(int(suffix[i:i+2],16)) for i in (0,2,4))
         r = c.post('/api/auth/login', json={'email':email, 'password':PW})
         assert r.status_code == 200
         clients[name] = (c, {'X-CSRF-Token': r.json['csrf_token']}, uid)

@@ -35,6 +35,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://gateway:${GATEWAY_DB_PASSWORD}@gateway-db:5432/gateway
       SECRET_KEY: ${GATEWAY_SECRET_KEY:?set GATEWAY_SECRET_KEY in .env}
+      PAYMENT_SIGNING_KEY: ${PAYMENT_SIGNING_KEY:-}
     depends_on:
       gateway-db:
         condition: service_healthy
@@ -47,6 +48,7 @@ services:
       DATABASE_URL: postgresql+psycopg://marketplace:${MARKETPLACE_DB_PASSWORD}@marketplace-db:5432/marketplace
       SECRET_KEY: ${MARKETPLACE_SECRET_KEY:?set MARKETPLACE_SECRET_KEY in .env}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      PAYMENT_SIGNING_KEY: ${PAYMENT_SIGNING_KEY:-}
       PAYMENT_GATEWAY_URL: http://gateway:5001
     depends_on:
       marketplace-db:

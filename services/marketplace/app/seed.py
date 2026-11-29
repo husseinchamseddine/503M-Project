@@ -71,3 +71,22 @@ def seed_products():
         created += 1
     db.session.commit()
     click.echo(f'Created {created} demonstration products; existing products unchanged.')
+
+
+@click.command('seed-coupons')
+@with_appcontext
+def seed_coupons():
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+    from .models import Coupon
+    db.session.execute(text('SELECT pg_advisory_xact_lock(503004)'))
+    finance = db.session.scalar(select(User).where(User.email == 'finance@example.test', User.account_type == 'FINANCE'))
+    if not finance or finance.suspended:
+        raise click.ClickException('Run seed-accounts first; finance account must be active')
+    timestamp = datetime.now(timezone.utc)
+    for name, end, maximum in [('WELCOME10',30,100),('EXPIRED10',-1,100),('LASTUSE10',30,1)]:
+        if db.session.scalar(select(Coupon).where(Coupon.code == name)):
+            continue
+        db.session.add(Coupon(code=name,discount_type='PERCENT',percentage=Decimal('10'),valid_from=timestamp-timedelta(days=2),valid_until=timestamp+timedelta(days=end),max_uses=maximum,created_by=finance.id))
+    db.session.commit()
+    click.echo('Demo coupons available: WELCOME10, EXPIRED10, LASTUSE10 (existing coupons unchanged).')
