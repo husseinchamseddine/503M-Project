@@ -13,7 +13,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 15
-    networks: [private]
+    networks: [marketplace-data]
 
   gateway-db:
     image: postgres:17-alpine
@@ -28,7 +28,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 15
-    networks: [private]
+    networks: [gateway-data]
 
   gateway:
     build: ./services/gateway
@@ -39,7 +39,7 @@ services:
     depends_on:
       gateway-db:
         condition: service_healthy
-    networks: [private]
+    networks: [gateway-data, payment-link]
     # Intentionally no published port: only marketplace can reach the gateway.
 
   marketplace:
@@ -57,7 +57,7 @@ services:
         condition: service_started
     ports:
       - "127.0.0.1:${MARKETPLACE_PORT:-5000}:5000"
-    networks: [private]
+    networks: [marketplace-data, payment-link, frontend-link]
 
   frontend:
     build: ./frontend
@@ -66,10 +66,16 @@ services:
     depends_on: [marketplace]
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
-    networks: [private]
+    networks: [frontend-link]
 
 networks:
-  private:
+  marketplace-data:
+    internal: true
+  gateway-data:
+    internal: true
+  payment-link:
+    internal: true
+  frontend-link:
 
 volumes:
   marketplace-db-data:

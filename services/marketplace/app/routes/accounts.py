@@ -2,6 +2,7 @@ import re
 from flask import Blueprint, request, jsonify, g, abort
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from werkzeug.exceptions import HTTPException
 from werkzeug.security import generate_password_hash, check_password_hash
 from .. import db
 from ..models import User, Session, SellerProfile
@@ -89,15 +90,21 @@ def register():
 @bp.post("/auth/login")
 @protected("login")
 def login():
-    rate_limit("login_ip", request.remote_addr or "unknown", 30)
-    d = fields({"email", "password"})
-    address = d["email"].strip().lower()[:254]
-    rate_limit("login_account", address, 8)
-    user = db.session.execute(select(User).where(User.email == address).with_for_update()).scalar_one_or_none()
-    valid = len(d["password"]) <= 128 and check_password_hash(user.password_hash if user else DUMMY_HASH, d["password"])
-    if not valid or not user or user.suspended:
-        audit("login", "login", "deny", "invalid_credentials", getattr(user,"id",None))
-        abort(401, "Invalid credentials")
+    user = None
+    try:
+        rate_limit("login_ip", request.remote_addr or "unknown", 30)
+        d = fields({"email", "password"})
+        address = d["email"].strip().lower()
+        if not 1 <= len(address) <= 254 or len(d["password"]) > 128:
+            abort(401, "Invalid credentials")
+        rate_limit("login_account", address, 8)
+        user = db.session.execute(select(User).where(User.email == address).with_for_update()).scalar_one_or_none()
+        valid = check_password_hash(user.password_hash if user else DUMMY_HASH, d["password"])
+        if not valid or not user or user.suspended:
+            abort(401, "Invalid credentials")
+    except HTTPException as exc:
+        audit("login", "login", "deny", "rate_limit" if exc.code == 429 else "invalid_credentials", getattr(user,"id",None))
+        raise
     token = create_session(user)
     result = profile(user)
     commit()

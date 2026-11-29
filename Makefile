@@ -1,4 +1,7 @@
-.PHONY: up down logs test test-marketplace test-gateway status
+.PHONY: setup up down logs test test-marketplace test-gateway status
+setup:
+	bash scripts/setup.sh
+
 up:
 	docker compose up --build -d
 

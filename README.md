@@ -13,19 +13,15 @@ Course project following `Project_2026.pdf`. The aim is a secure Flask marketpla
 | `frontend/` | React + Vite Buyer and Seller interface |
 | `docs/` | Architecture, threat model and requirements tracker |
 
-Both services have independent PostgreSQL instances. The gateway is Docker-network-internal; it is not exposed to the host by default.
+Both services have independent PostgreSQL instances. The gateway is Docker-network-internal; it is not exposed to the host by default. Separate Docker networks isolate frontend, payment and each database link.
 
 ## Getting started (Docker Desktop required)
 
 ```sh
-cp .env.example .env
-# Edit .env and replace *every* placeholder with distinct local secrets/passwords.
-docker compose up --build -d
-bash scripts/migrate.sh
-docker compose exec marketplace flask --app app:create_app seed-accounts
-docker compose exec marketplace flask --app app:create_app seed-products
-docker compose exec marketplace flask --app app:create_app seed-coupons
+bash scripts/setup.sh
 ```
+
+On a fresh checkout this generates independent local secrets, starts the databases, applies migrations, builds and starts the application, and seeds the demo data. New account passwords are written to `.local-demo-credentials.txt` (ignored by Git, mode 600). Existing `.env` values and database volumes are preserved; existing passwords are not reset. If using an existing database, retain its original database passwords. Do not run seeding on a production deployment. If demo identities were previously changed or suspended, inspect the seed command's error rather than deleting data.
 
 Open:
 - Frontend: http://localhost:5173
@@ -51,11 +47,11 @@ To see logs:
 docker compose logs -f
 ```
 
-> Never commit `.env` or real keys. The `.env.example` values are placeholders for local development only. Database ports are not exposed publicly.
+> Never commit `.env`, `.local-demo-credentials.txt` or real keys. The `.env.example` values are placeholders for local development only. Database ports are not exposed publicly.
 
 ## Work remaining
 
-Complete the final threat model with traceability, browser acceptance tests, live demonstration plan, and one-command initialization. See [`docs/requirements-checklist.md`](docs/requirements-checklist.md). A passing health check does not establish security compliance.
+Complete the final threat model with traceability, browser acceptance tests, and live demonstration plan. See [`docs/requirements-checklist.md`](docs/requirements-checklist.md). A passing health check does not establish security compliance.
 
 ## Demo accounts and coupons
 

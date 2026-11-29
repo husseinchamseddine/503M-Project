@@ -31,3 +31,6 @@ coverage/
 .DS_Store
 Thumbs.db
 *.log
+
+# Local demonstration credentials (never commit)
+.local-demo-credentials.txt

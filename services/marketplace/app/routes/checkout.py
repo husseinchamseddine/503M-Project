@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 from flask import Blueprint, abort, current_app, g, jsonify, request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -179,7 +179,7 @@ class NoRedirect(HTTPRedirectHandler):
 def gateway_transport(payload, signed):
     url = current_app.config['PAYMENT_GATEWAY_URL'].rstrip('/') + '/charge'
     req = Request(url, data=canonical(payload), headers={'Content-Type':'application/json','X-Payment-Signature':signed}, method='POST')
-    with build_opener(NoRedirect()).open(req, timeout=10) as response:
+    with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=10) as response:
         raw = response.read(16385)
     if len(raw) > 16384:
         raise ValueError('Oversized response')

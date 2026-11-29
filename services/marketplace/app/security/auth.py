@@ -2,12 +2,13 @@
 import hashlib
 import hmac
 import secrets
+import re
 from datetime import datetime, timedelta, timezone
 from flask import current_app, g, request, abort
 from sqlalchemy import select, text, update
 from .. import db
 from ..models import User, Session, SellerProfile
-from .policy import decide
+from .policy import decide, load_matrix, validate_rule
 
 COOKIE = "marketplace_sid"
 
@@ -23,6 +24,11 @@ def digest(token):
 def csrf_token(token):
     return hmac.new(current_app.config["SECRET_KEY"].encode(),
                     ("csrf:" + token).encode(), hashlib.sha256).hexdigest()
+
+
+def valid_csrf(supplied, token):
+    return (isinstance(supplied, str) and re.fullmatch(r"[0-9a-f]{64}", supplied) is not None
+            and hmac.compare_digest(supplied, csrf_token(token)))
 
 
 def subject_for(user):
@@ -57,7 +63,7 @@ def enforce_request():
     # Health is intentionally a liveness-only public endpoint, still policy checked.
     if request.endpoint != "health.health":
         token = request.cookies.get(COOKIE, "")
-        if token and len(token) <= 128:
+        if re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
             session = db.session.get(Session, digest(token))
             if session and session.revoked_at is None and session.expires_at > now():
                 user = db.session.get(User, session.user_id)
@@ -66,28 +72,17 @@ def enforce_request():
     fn = current_app.view_functions.get(request.endpoint)
     action = getattr(fn, "security_action", None)
     loader = getattr(fn, "security_resource", None)
-    # Check coarse role before loading protected resources; ABAC follows on trusted attributes.
-    if loader:
-        import json
-        from pathlib import Path
-        try:
-            matrix = json.loads(Path(__file__).with_name("permissions.json").read_text())
-            coarse = {action: dict(matrix[action], policies=[])}
-            ok, policy = decide(subject=g.subject, action=action, matrix=coarse)
-            if not ok:
-                audit("authorization", action, "deny", policy, getattr(g.user, "id", None))
-                abort(403 if g.user else 401)
-            resource = loader(**(request.view_args or {}))
-        except Exception as exc:
-            from werkzeug.exceptions import HTTPException
-            if isinstance(exc, HTTPException):
-                audit("authorization", action, "deny", "resource_unavailable", getattr(g.user, "id", None))
-                raise
-            audit("authorization", action, "deny", "fail_closed", getattr(g.user, "id", None))
-            abort(403)
-    else:
-        resource = None
-    allowed, policy = decide(subject=g.subject, action=action, resource=resource)
+    # One matrix snapshot for both decisions. Reject unauthorized/forged requests
+    # before resource lookup, parsing carts, rate-limit consumption or row locks.
+    try:
+        matrix = load_matrix()
+        rule = matrix[action]
+        validate_rule(rule)
+        coarse = {action: dict(rule, policies=[])}
+    except Exception:
+        audit("authorization", action, "deny", "fail_closed", getattr(g.user, "id", None))
+        abort(403)
+    allowed, policy = decide(subject=g.subject, action=action, matrix=coarse)
     if not allowed:
         audit("authorization", action, "deny", policy, getattr(g.user, "id", None))
         abort(403 if g.user or policy == "fail_closed" else 401)
@@ -95,9 +90,26 @@ def enforce_request():
         if not request.is_json:
             audit("authorization", action, "deny", "json_required", getattr(g.user, "id", None))
             abort(415)
-        if g.token and not hmac.compare_digest(request.headers.get("X-CSRF-Token", ""), csrf_token(g.token)):
+        if g.token and not valid_csrf(request.headers.get("X-CSRF-Token", ""), g.token):
             audit("authorization", action, "deny", "csrf", g.user.id)
             abort(403)
+    if any(type(value) is int and not 1 <= value <= 2**63-1
+           for value in (request.view_args or {}).values()):
+        audit("authorization", action, "deny", "invalid_resource_id", getattr(g.user, "id", None))
+        abort(404)
+    try:
+        resource = loader(**(request.view_args or {})) if loader else None
+    except Exception as exc:
+        from werkzeug.exceptions import HTTPException
+        if isinstance(exc, HTTPException):
+            audit("authorization", action, "deny", "resource_unavailable", getattr(g.user, "id", None))
+            raise
+        audit("authorization", action, "deny", "fail_closed", getattr(g.user, "id", None))
+        abort(403)
+    allowed, policy = decide(subject=g.subject, action=action, resource=resource, matrix=matrix)
+    if not allowed:
+        audit("authorization", action, "deny", policy, getattr(g.user, "id", None))
+        abort(403 if g.user or policy == "fail_closed" else 401)
     audit("authorization", action, "allow", policy, getattr(g.user, "id", None))
 
 

@@ -1,18 +1,37 @@
 """Central policy decision point; resource attributes must come from trusted server code."""
 import json
 from pathlib import Path
+from ..json_input import unique_pairs
+
+
+ROLES = {"ANONYMOUS", "BUYER", "SELLER", "FINANCE", "ADMIN"}
+POLICIES = {"P1", "P2", "P3", "P4"}
+
+
+def load_matrix():
+    return json.loads(Path(__file__).with_name("permissions.json").read_text(), object_pairs_hook=unique_pairs)
+
+
+def validate_rule(rule):
+    if (not isinstance(rule, dict) or set(rule) != {"roles", "policies"}
+        or not isinstance(rule["roles"], list) or not rule["roles"]
+        or not isinstance(rule["policies"], list)
+        or any(type(r) is not str or r not in ROLES for r in rule["roles"])
+        or any(type(p) is not str or p not in POLICIES for p in rule["policies"])):
+        raise ValueError("Invalid permission rule")
 
 
 def decide(*, subject, action, resource=None, matrix=None):
     try:
         if matrix is None:
-            matrix = json.loads(Path(__file__).with_name("permissions.json").read_text())
+            matrix = load_matrix()
         subject = subject or {"roles": ["ANONYMOUS"]}
         if subject.get("suspended"):
             return False, "account_suspended"
         if subject.get("must_change_credentials") and action not in {"rotate_admin", "logout", "api_docs"}:
             return False, "credential_rotation_required"
         rule = matrix[action]
+        validate_rule(rule)
         if not set(subject["roles"]).intersection(rule["roles"]):
             return False, "RBAC"
         resource = resource or {}

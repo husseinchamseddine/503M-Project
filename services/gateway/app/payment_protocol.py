@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import re
 
 
 def canonical(data):
@@ -19,4 +20,5 @@ def signature(key, purpose, data):
 
 
 def valid_signature(key, purpose, data, supplied):
-    return isinstance(supplied, str) and hmac.compare_digest(signature(key, purpose, data), supplied)
+    return (isinstance(supplied, str) and re.fullmatch(r"[0-9a-f]{64}", supplied) is not None
+            and hmac.compare_digest(signature(key, purpose, data), supplied))
