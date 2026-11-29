@@ -1,0 +1,48 @@
+-- Transaction rolls back all probe records; any unexpected result fails psql.
+BEGIN;
+DO $$
+DECLARE b bigint; s bigint; f bigint; a bigint; p bigint; c bigint; q bigint; o bigint; suffix text := gen_random_uuid()::text;
+BEGIN
+  INSERT INTO users(full_name,email,phone,password_hash) VALUES ('Test buyer','b-'||suffix||'@example.invalid','0','test-only') RETURNING id INTO b;
+  INSERT INTO users(full_name,email,phone,password_hash) VALUES ('Test seller','s-'||suffix||'@example.invalid','0','test-only') RETURNING id INTO s;
+  INSERT INTO users(full_name,email,phone,password_hash,account_type) VALUES ('Test finance','f-'||suffix||'@example.invalid','0','test-only','FINANCE') RETURNING id INTO f;
+  INSERT INTO users(full_name,email,phone,password_hash,account_type) VALUES ('Test admin','a-'||suffix||'@example.invalid','0','test-only','ADMIN') RETURNING id INTO a;
+  INSERT INTO seller_profiles(user_id,store_name) VALUES(s,'Test store');
+  BEGIN
+    INSERT INTO seller_profiles(user_id,store_name) VALUES(a,'Forbidden');
+    RAISE EXCEPTION 'Admin seller constraint failed';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  INSERT INTO products(seller_id,name,description,price_cents,stock) VALUES(s,'Test item','Test',1000,1) RETURNING id INTO p;
+  BEGIN
+    UPDATE products SET stock=-1 WHERE id=p;
+    RAISE EXCEPTION 'Negative stock constraint failed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  INSERT INTO coupons(code,discount_type,fixed_cents,valid_from,valid_until,max_uses,created_by) VALUES(upper(suffix),'FIXED',100,now(),now()+interval '1 day',1,f) RETURNING id INTO c;
+  INSERT INTO checkout_requests(buyer_id,idempotency_key,request_hash,gateway_key) VALUES(b,suffix,repeat('a',64),gen_random_uuid()) RETURNING id INTO q;
+  BEGIN
+    INSERT INTO checkout_requests(buyer_id,idempotency_key,request_hash,gateway_key) VALUES(b,suffix,repeat('a',64),gen_random_uuid());
+    RAISE EXCEPTION 'Duplicate checkout key constraint failed';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  INSERT INTO orders(checkout_request_id,buyer_id,seller_id,coupon_id,shipping_address,subtotal_cents,discount_cents,total_cents,status,payment_outcome) VALUES(q,b,s,c,'Test',1000,100,900,'PAID','APPROVED') RETURNING id INTO o;
+  INSERT INTO order_items(order_id,product_id,seller_id,product_name,unit_price_cents,quantity) VALUES(o,p,s,'Test item',1000,1);
+  BEGIN
+    INSERT INTO payments(order_id,charge_id,amount_cents,currency,outcome) VALUES(o,gen_random_uuid(),1,'USD','APPROVED');
+    RAISE EXCEPTION 'Mismatched payment constraint failed';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  INSERT INTO payments(order_id,charge_id,amount_cents,currency,outcome) VALUES(o,gen_random_uuid(),900,'USD','APPROVED');
+  INSERT INTO coupon_redemptions(coupon_id,buyer_id,order_id) VALUES(c,b,o);
+  BEGIN
+    INSERT INTO coupon_redemptions(coupon_id,buyer_id,order_id) VALUES(c,b,o);
+    RAISE EXCEPTION 'Duplicate coupon constraint failed';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  BEGIN
+    UPDATE coupons SET used_count=2 WHERE id=c;
+    RAISE EXCEPTION 'Coupon cap constraint failed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    UPDATE orders SET status='SHIPPED' WHERE id=o;
+    RAISE EXCEPTION 'Tracking number constraint failed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  RAISE NOTICE 'Marketplace schema probes passed';
+END $$;
+ROLLBACK;

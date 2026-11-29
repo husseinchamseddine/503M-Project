@@ -1,0 +1,16 @@
+BEGIN;
+DO $$
+DECLARE k uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO charges(id,idempotency_key,request_hash,card_label,amount_cents,currency,outcome) VALUES(gen_random_uuid(),k,repeat('a',64),'TEST-APPROVE',900,'USD','APPROVED');
+  BEGIN
+    INSERT INTO charges(id,idempotency_key,request_hash,card_label,amount_cents,currency,outcome) VALUES(gen_random_uuid(),k,repeat('a',64),'TEST-APPROVE',900,'USD','APPROVED');
+    RAISE EXCEPTION 'Duplicate gateway key constraint failed';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO charges(id,idempotency_key,request_hash,card_label,amount_cents,currency,outcome) VALUES(gen_random_uuid(),gen_random_uuid(),repeat('a',64),'TEST-DECLINE',900,'USD','APPROVED');
+    RAISE EXCEPTION 'Gateway result constraint failed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  RAISE NOTICE 'Gateway schema probes passed';
+END $$;
+ROLLBACK;

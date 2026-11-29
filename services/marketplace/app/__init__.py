@@ -2,7 +2,9 @@ import os
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 
-db = SQLAlchemy()
+from .models import Base
+
+db = SQLAlchemy(model_class=Base)
 
 
 def create_app(test_config=None):
