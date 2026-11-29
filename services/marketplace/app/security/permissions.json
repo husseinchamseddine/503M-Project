@@ -25,5 +25,6 @@
   "list_own_products": {"roles": ["SELLER"], "policies": ["P1"]},
   "delete_product": {"roles": ["SELLER"], "policies": ["P1"]},
   "list_buyer_orders": {"roles": ["BUYER"], "policies": ["P1"]},
-  "list_seller_orders": {"roles": ["SELLER"], "policies": ["P1"]}
+  "list_seller_orders": {"roles": ["SELLER"], "policies": ["P1"]},
+  "api_docs": {"roles": ["ANONYMOUS", "BUYER", "SELLER", "FINANCE", "ADMIN"], "policies": []}
 }

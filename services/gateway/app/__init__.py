@@ -8,7 +8,7 @@ db = SQLAlchemy(model_class=Base)
 
 
 def create_app(test_config=None):
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder=None)
     app.config.update(
         SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///:memory:"),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,

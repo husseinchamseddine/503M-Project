@@ -1,12 +1,187 @@
-openapi: 3.0.3
-info:
-  title: Payment Gateway Simulator API — scaffold only
-  version: 0.1.0
-  description: Charge endpoint has not yet been implemented.
-paths:
-  /health:
-    get:
-      summary: Internal liveness endpoint
-      responses:
-        '200':
-          description: Service running
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Internal Payment Gateway Simulator",
+    "version": "1.0.0",
+    "description": "Internal Docker service only; no browser access. HMAC-SHA256 signs UTF-8 key and ASCII purpose + NUL + canonical ASCII JSON (sorted keys, compact separators, ensure_ascii=true). Request purpose charge-request-v1; response purpose charge-response-v1. Verify response signature and request hash, amount, currency and key."
+  },
+  "servers": [
+    {
+      "url": "http://gateway:5001"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Gateway liveness",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "service": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "service",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/charge": {
+      "post": {
+        "summary": "Create or replay a simulated charge",
+        "security": [
+          {
+            "paymentSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "card_label": {
+                    "type": "string",
+                    "enum": [
+                      "TEST-APPROVE",
+                      "TEST-DECLINE"
+                    ]
+                  },
+                  "amount_cents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000000000000000
+                  },
+                  "currency": {
+                    "type": "string",
+                    "enum": [
+                      "USD"
+                    ]
+                  }
+                },
+                "required": [
+                  "idempotency_key",
+                  "card_label",
+                  "amount_cents",
+                  "currency"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed APPROVED or DECLINED result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "charge_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "idempotency_key": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "request_hash": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "amount_cents": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 0
+                        },
+                        "currency": {
+                          "type": "string",
+                          "enum": [
+                            "USD"
+                          ]
+                        },
+                        "outcome": {
+                          "type": "string",
+                          "enum": [
+                            "APPROVED",
+                            "DECLINED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "charge_id",
+                        "idempotency_key",
+                        "request_hash",
+                        "amount_cents",
+                        "currency",
+                        "outcome"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "signature": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "signature"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Invalid signature"
+          },
+          "409": {
+            "description": "Key reused with different request"
+          },
+          "503": {
+            "description": "Signing key unavailable"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "paymentSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Payment-Signature"
+      }
+    }
+  }
+}

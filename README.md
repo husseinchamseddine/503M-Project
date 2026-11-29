@@ -1,6 +1,6 @@
 # EECE 503M — Secure Multi-Vendor Marketplace
 
-**Status: initialized project scaffold, not a completed marketplace.**
+**Status: marketplace, payment simulator, React interface and API documentation implemented; final system verification and security documentation remain.**
 
 Course project following `Project_2026.pdf`. The aim is a secure Flask marketplace with Buyer/Seller UI, Admin/Finance APIs, an independent payment simulator, central RBAC+ABAC authorization, and security testing.
 
@@ -8,9 +8,9 @@ Course project following `Project_2026.pdf`. The aim is a secure Flask marketpla
 
 | Directory | Responsibility |
 | --- | --- |
-| `services/marketplace/` | Flask marketplace API (currently health endpoint only) |
-| `services/gateway/` | Independent Flask simulated payment service (currently health endpoint only) |
-| `frontend/` | React + Vite shell (not yet user flows) |
+| `services/marketplace/` | Flask marketplace API and centralized authorization |
+| `services/gateway/` | Independent Flask simulated payment service |
+| `frontend/` | React + Vite Buyer and Seller interface |
 | `docs/` | Architecture, threat model and requirements tracker |
 
 Both services have independent PostgreSQL instances. The gateway is Docker-network-internal; it is not exposed to the host by default.
@@ -21,20 +21,29 @@ Both services have independent PostgreSQL instances. The gateway is Docker-netwo
 cp .env.example .env
 # Edit .env and replace *every* placeholder with distinct local secrets/passwords.
 docker compose up --build -d
+bash scripts/migrate.sh
+docker compose exec marketplace flask --app app:create_app seed-accounts
+docker compose exec marketplace flask --app app:create_app seed-products
+docker compose exec marketplace flask --app app:create_app seed-coupons
 ```
 
 Open:
-- Frontend: http://127.0.0.1:5173
-- Marketplace API health: http://127.0.0.1:5000/api/health
+- Frontend: http://localhost:5173
+- Marketplace API health: http://localhost:5000/api/health
+- Swagger UI: http://localhost:5000/api/docs
 
 To stop:
 ```sh
 docker compose down
 ```
 
-To run the current scaffold smoke tests:
+To run the test suites and isolated cross-service smoke test:
 ```sh
-make test
+bash scripts/verify-schema.sh
+bash scripts/test-payments.sh
+bash scripts/test-e2e.sh
+docker compose exec -T frontend npm test
+docker compose exec -T frontend npm run build
 ```
 
 To see logs:
@@ -46,7 +55,19 @@ docker compose logs -f
 
 ## Work remaining
 
-No authentication, seller products, checkout, coupons, payment charge endpoint, audit logging, RBAC/ABAC policy engine, migrations, or real security checks have been implemented yet. See [`docs/requirements-checklist.md`](docs/requirements-checklist.md). A passing health smoke test does **not** demonstrate security compliance.
+Complete the final threat model with traceability, browser acceptance tests, live demonstration plan, and one-command initialization. See [`docs/requirements-checklist.md`](docs/requirements-checklist.md). A passing health check does not establish security compliance.
+
+## Demo accounts and coupons
+
+| Account | Role |
+|---|---|
+| `admin@example.test` | Initial Admin; rotate email and password on first login |
+| `finance@example.test` | Finance Officer |
+| `buyer@example.test` | Buyer |
+| `verified@example.test` | Buyer and verified Seller |
+| `unverified@example.test` | Buyer and unverified Seller |
+
+`seed-accounts` prints randomly generated local passwords once at creation. Save them privately. It never resets existing accounts. Provide evaluator-specific demo credentials at submission through a secure handoff; never commit deployment passwords. The seed coupon codes are `WELCOME10`, `EXPIRED10`, and `LASTUSE10`. See [Swagger role workflow](docs/api/README.md).
 
 ## Security and the course requirements
 

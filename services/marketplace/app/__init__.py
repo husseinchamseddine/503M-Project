@@ -10,7 +10,7 @@ db = SQLAlchemy(model_class=Base)
 
 
 def create_app(test_config=None):
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder=None)
     app.config.update(
         SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///:memory:"),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
@@ -36,6 +36,8 @@ def create_app(test_config=None):
     app.register_blueprint(orders_bp)
     from .routes.checkout import bp as checkout_bp
     app.register_blueprint(checkout_bp)
+    from .routes.docs import bp as docs_bp
+    app.register_blueprint(docs_bp)
     app.before_request(enforce_request)
     app.cli.add_command(seed_accounts)
     app.cli.add_command(seed_products)

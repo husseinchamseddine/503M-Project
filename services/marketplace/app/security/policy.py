@@ -10,7 +10,7 @@ def decide(*, subject, action, resource=None, matrix=None):
         subject = subject or {"roles": ["ANONYMOUS"]}
         if subject.get("suspended"):
             return False, "account_suspended"
-        if subject.get("must_change_credentials") and action not in {"rotate_admin", "logout"}:
+        if subject.get("must_change_credentials") and action not in {"rotate_admin", "logout", "api_docs"}:
             return False, "credential_rotation_required"
         rule = matrix[action]
         if not set(subject["roles"]).intersection(rule["roles"]):
