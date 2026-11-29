@@ -21,5 +21,9 @@
   "ship_order": {"roles": ["SELLER"], "policies": ["P1", "P4"]},
   "deliver_order": {"roles": ["BUYER"], "policies": ["P1", "P4"]},
   "create_coupon": {"roles": ["FINANCE"], "policies": []},
-  "view_payments": {"roles": ["FINANCE"], "policies": []}
+  "view_payments": {"roles": ["FINANCE"], "policies": []},
+  "list_own_products": {"roles": ["SELLER"], "policies": ["P1"]},
+  "delete_product": {"roles": ["SELLER"], "policies": ["P1"]},
+  "list_buyer_orders": {"roles": ["BUYER"], "policies": ["P1"]},
+  "list_seller_orders": {"roles": ["SELLER"], "policies": ["P1"]}
 }

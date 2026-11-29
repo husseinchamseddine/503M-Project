@@ -45,3 +45,29 @@ def seed_accounts():
         click.echo(f"{email}  id={uid}  password={secret}")
     if not created:
         click.echo("Seed accounts already exist. No credentials reset.")
+
+
+@click.command('seed-products')
+@with_appcontext
+def seed_products():
+    """Create local demonstration products without replacing existing products."""
+    from .models import Product
+    db.session.execute(text('SELECT pg_advisory_xact_lock(503003)'))
+    specs = [
+        ('verified@example.test', 'Demo Laptop', 'Published laptop for checkout', 89900, 5, 'PUBLISHED'),
+        ('verified@example.test', 'Demo Headphones', 'One remaining item for race testing', 4999, 1, 'PUBLISHED'),
+        ('verified@example.test', 'Demo Draft', 'Not visible in the public catalog', 1200, 3, 'DRAFT'),
+        ('unverified@example.test', 'Unverified Shop Draft', 'Cannot be published until verified', 2500, 4, 'DRAFT'),
+    ]
+    created = 0
+    for address, name, description, price, stock, status in specs:
+        user = db.session.scalar(select(User).where(User.email == address).with_for_update())
+        profile = db.session.get(SellerProfile, user.id) if user else None
+        if not profile or user.suspended or (status == 'PUBLISHED' and profile.verification_status != 'VERIFIED'):
+            raise click.ClickException('Run seed-accounts first; demo sellers must be active and appropriately verified')
+        if db.session.scalar(select(Product).where(Product.seller_id == user.id, Product.name == name).limit(1)):
+            continue
+        db.session.add(Product(seller_id=user.id, name=name, description=description, price_cents=price, stock=stock, status=status))
+        created += 1
+    db.session.commit()
+    click.echo(f'Created {created} demonstration products; existing products unchanged.')

@@ -26,10 +26,15 @@ def create_app(test_config=None):
     app.register_blueprint(health_bp)
     from .routes.accounts import bp as accounts_bp
     from .security.auth import enforce_request
-    from .seed import seed_accounts
+    from .seed import seed_accounts, seed_products
+    from .routes.catalog import bp as catalog_bp
+    from .routes.orders import bp as orders_bp
     app.register_blueprint(accounts_bp)
+    app.register_blueprint(catalog_bp)
+    app.register_blueprint(orders_bp)
     app.before_request(enforce_request)
     app.cli.add_command(seed_accounts)
+    app.cli.add_command(seed_products)
     app.logger.setLevel(logging.INFO)
 
     @app.errorhandler(HTTPException)
