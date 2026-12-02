@@ -86,3 +86,48 @@ otherwise matched the prior scans. pip-audit reported no known vulnerabilities
 in either installed Python inventory, and npm audit reported zero advisories
 for the frontend lockfile. The read-only post-run snapshot matched the
 prior inventory, coupon, account, order, and charge evidence byte-for-byte.
+
+### Clean installation and submission review
+
+On December 3, 2026 (Beirut), an archive of Git revision `5bec274` was
+installed from an empty directory with `bash scripts/setup.sh`, a separate
+Compose project, independent named database volumes, and alternate loopback
+ports. The setup generated new secrets and five demo passwords in mode-0600
+files. All five seeded accounts authenticated with the expected roles and
+verification states. It initialized four products and three coupons, with no
+orders or charges in the fresh demo databases. The public catalog showed only
+the two Published products. Coupon previews accepted WELCOME10 and LASTUSE10
+and rejected EXPIRED10 without consuming it. The frontend, frontend API
+proxy, Marketplace API, Swagger page, Swagger bundle and OpenAPI document
+responded with HTTP 200, and the internal gateway health check passed.
+
+In the fresh Compose project, schema verification passed for both databases.
+The suites passed **84 tests** (76 Marketplace, 4 gateway and 4 frontend).
+The isolated real-gateway smoke test recorded exactly two charges, one
+approved and one declined, with none added by replay. The frontend production
+build succeeded. The existing demonstration snapshot matched the earlier
+inventory, coupon, account, order and charge records. The final headphone
+and the single use of LASTUSE10 remain available in that environment.
+
+A targeted secret review covered the tracked tree and 132 reachable historical
+blobs. No known local secret or high-signal credential pattern matched.
+`.env` and `.local-demo-credentials.txt` are ignored. This review cannot rule
+out every historical secret format or material beyond locally available refs.
+
+Five security testing limitations remain:
+
+1. The full signed-gateway-request mutation matrix was not executed.
+2. An authenticated gateway response with an unexpected outcome was not
+   independently exercised. Missing signatures and reused charge identifiers
+   have regression coverage.
+3. The broader SQL-like input matrix across login, product names, coupons and
+   route IDs was not run. Existing search and literal-text cases passed.
+4. Executable stored and reflected browser XSS checks were not run. Static
+   rendering review and inert catalog-text tests are narrower evidence.
+5. Audit verification is partial across all invalid gateway-response variants.
+   Missing-signature and duplicate-charge denials were verified in isolated logs.
+
+See the [threat model](threat-model.md) for control-to-test traceability and
+the [requirements comparison](requirements-checklist.md) for the remaining
+submission items. The older companion report can be submitted with updated
+verification and an accurate contribution statement.

@@ -1,8 +1,8 @@
 # EECE 503M — Secure Multi-Vendor Marketplace
 
-**Status: marketplace, payment simulator, React interface and API documentation implemented; final system verification and security documentation remain.**
-
-Course project following `Project_2026.pdf`. The aim is a secure Flask marketplace with Buyer/Seller UI, Admin/Finance APIs, an independent payment simulator, central RBAC+ABAC authorization, and security testing.
+Local simulated marketplace for the AUB EECE503M Software Security Project.
+The Buyer and Seller interface uses React. Admin and Finance operations are
+available through the Flask API and Swagger.
 
 ## Components
 
@@ -15,7 +15,10 @@ Course project following `Project_2026.pdf`. The aim is a secure Flask marketpla
 
 Both services have independent PostgreSQL instances. The gateway is Docker-network-internal; it is not exposed to the host by default. Separate Docker networks isolate frontend, payment and each database link.
 
-## Getting started (Docker Desktop required)
+## Clean installation
+
+Install Docker with Compose v2, start its engine, and make sure Bash and
+OpenSSL are available. From the repository root, run:
 
 ```sh
 bash scripts/setup.sh
@@ -23,12 +26,25 @@ bash scripts/setup.sh
 
 On a fresh checkout this generates independent local secrets, starts the databases, applies migrations, builds and starts the application, and seeds the demo data. New account passwords are written to `.local-demo-credentials.txt` (ignored by Git, mode 600). Existing `.env` values and database volumes are preserved; existing passwords are not reset. If using an existing database, retain its original database passwords. Do not run seeding on a production deployment. If demo identities were previously changed or suspended, inspect the seed command's error rather than deleting data.
 
-Open:
+Use the default loopback URLs:
 - Frontend: http://localhost:5173
 - Marketplace API health: http://localhost:5000/api/health
 - Swagger UI: http://localhost:5000/api/docs
 
-To stop:
+For a second installation beside a running demo, use a separate checkout and
+set a distinct Compose project name and free ports before running setup. Keep
+these exports in the shell when running subsequent Compose or test commands.
+
+```sh
+export COMPOSE_PROJECT_NAME=eece503m-evaluator
+export MARKETPLACE_PORT=15000 FRONTEND_PORT=15173
+bash scripts/setup.sh
+```
+
+This example serves the frontend at http://localhost:15173 and Swagger at
+http://localhost:15000/api/docs.
+
+To stop the selected Compose project while retaining its named volumes:
 ```sh
 docker compose down
 ```
@@ -49,9 +65,12 @@ docker compose logs -f
 
 > Never commit `.env`, `.local-demo-credentials.txt` or real keys. The `.env.example` values are placeholders for local development only. Database ports are not exposed publicly.
 
-## Work remaining
+## Verification and submission
 
-Complete the final threat model with traceability, browser acceptance tests, and live demonstration plan. See [`docs/requirements-checklist.md`](docs/requirements-checklist.md). A passing health check does not establish security compliance.
+See the [course requirements comparison](docs/requirements-checklist.md) and
+[security audit](docs/security-audit.md) for dated results, coverage and
+submission items. Include the companion security document with the actual team
+contribution statement.
 
 ## Demo accounts and coupons
 
@@ -63,7 +82,19 @@ Complete the final threat model with traceability, browser acceptance tests, and
 | `verified@example.test` | Buyer and verified Seller |
 | `unverified@example.test` | Buyer and unverified Seller |
 
-`seed-accounts` prints randomly generated local passwords once at creation. Save them privately. It never resets existing accounts. Provide evaluator-specific demo credentials at submission through a secure handoff; never commit deployment passwords. The seed coupon codes are `WELCOME10`, `EXPIRED10`, and `LASTUSE10`. See [Swagger role workflow](docs/api/README.md).
+`seed-accounts` prints randomly generated local passwords once at creation. Save them privately. It never resets existing accounts. Provide evaluator-specific demo credentials at submission through a secure handoff; never commit deployment passwords. Open the generated credential file locally to retrieve the password for each
+account. The Admin must replace both its email and password at first login.
+See the [Swagger role workflow](docs/api/README.md).
+
+| Coupon | Fresh-seed behavior |
+| --- | --- |
+| `WELCOME10` | Active 10% discount, up to 100 global uses and once per Buyer |
+| `EXPIRED10` | Expired 10% coupon for rejection checks |
+| `LASTUSE10` | Active 10% discount with one global use |
+
+The catalog seeds a published laptop with five units, published headphones
+with one unit, and two private Drafts. Use `TEST-APPROVE` and `TEST-DECLINE`
+for simulated payments.
 
 ## Security and the course requirements
 
@@ -77,16 +108,9 @@ Complete the final threat model with traceability, browser acceptance tests, and
 - All endpoints need OpenAPI documentation.
 - A threat model with traceability and security tests is required.
 
-## Git
+## Submission packaging
 
-This package includes an initialized local Git repository and its initial commit. Use a **new remote** only after reviewing what will be published:
-
-```sh
-git status
-git log --oneline -1
-# After you create an empty remote repository:
-# git remote add origin <your-repository-URL>
-# git push -u origin main
-```
-
-Do not push `.env`, credentials, real payment data, or private course materials. No remote is configured in the starter repository.
+Review `git status` before packaging. Include the source, OpenAPI specs, and
+companion security document. Keep the generated credential file, `.env`, and
+private keys outside version control. The requirements comparison records the
+credential handoff and other items to resolve with the evaluator.
