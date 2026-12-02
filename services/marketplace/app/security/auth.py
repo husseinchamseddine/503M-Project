@@ -38,11 +38,12 @@ def subject_for(user):
             "suspended": user.suspended, "must_change_credentials": user.must_change_credentials}
 
 
-def audit(event, action, decision=None, policy=None, actor=None, resource=None):
+def audit(event, action, decision=None, policy=None, actor=None, resource=None, *, resource_type=None, reason=None):
     # Structured container logs survive application transaction rollbacks. Never log credentials.
     import json
     current_app.logger.info(json.dumps({"event": event, "action": action, "decision": decision,
         "policy": policy, "actor_id": actor, "resource": resource,
+        "resource_type": resource_type, "reason": reason,
         "request_id": getattr(g, "request_id", None), "time": now().isoformat()}))
 
 
@@ -53,6 +54,18 @@ def protected(action, resource_loader=None):
         fn.security_resource = resource_loader
         return fn
     return decorate
+
+
+def audit_authorization(action, decision, policy, reason=None):
+    params = request.view_args or {}
+    resource_type, resource = None, None
+    for param, kind in (("product_id", "product"), ("order_id", "order"), ("user_id", "user")):
+        value = params.get(param)
+        if type(value) is int and 1 <= value <= 2**63-1:
+            resource_type, resource = kind, str(value)
+            break
+    audit("authorization", action, decision, policy, getattr(g.user, "id", None),
+          resource, resource_type=resource_type, reason=reason)
 
 
 def enforce_request():
@@ -80,37 +93,38 @@ def enforce_request():
         validate_rule(rule)
         coarse = {action: dict(rule, policies=[])}
     except Exception:
-        audit("authorization", action, "deny", "fail_closed", getattr(g.user, "id", None))
+        audit_authorization(action, "deny", "fail_closed", "authorization_error")
         abort(403)
     allowed, policy = decide(subject=g.subject, action=action, matrix=coarse)
     if not allowed:
-        audit("authorization", action, "deny", policy, getattr(g.user, "id", None))
+        audit_authorization(action, "deny", policy,
+                            "role_required" if policy == "RBAC" else policy)
         abort(403 if g.user or policy == "fail_closed" else 401)
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         if not request.is_json:
-            audit("authorization", action, "deny", "json_required", getattr(g.user, "id", None))
+            audit_authorization(action, "deny", "json_required", "json_required")
             abort(415)
         if g.token and not valid_csrf(request.headers.get("X-CSRF-Token", ""), g.token):
-            audit("authorization", action, "deny", "csrf", g.user.id)
+            audit_authorization(action, "deny", "csrf", "csrf")
             abort(403)
     if any(type(value) is int and not 1 <= value <= 2**63-1
            for value in (request.view_args or {}).values()):
-        audit("authorization", action, "deny", "invalid_resource_id", getattr(g.user, "id", None))
+        audit_authorization(action, "deny", "invalid_resource_id", "invalid_resource_id")
         abort(404)
     try:
         resource = loader(**(request.view_args or {})) if loader else None
     except Exception as exc:
         from werkzeug.exceptions import HTTPException
         if isinstance(exc, HTTPException):
-            audit("authorization", action, "deny", "resource_unavailable", getattr(g.user, "id", None))
+            audit_authorization(action, "deny", "resource_unavailable", "resource_unavailable")
             raise
-        audit("authorization", action, "deny", "fail_closed", getattr(g.user, "id", None))
+        audit_authorization(action, "deny", "fail_closed", "authorization_error")
         abort(403)
     allowed, policy = decide(subject=g.subject, action=action, resource=resource, matrix=matrix)
     if not allowed:
-        audit("authorization", action, "deny", policy, getattr(g.user, "id", None))
+        audit_authorization(action, "deny", policy, "resource_policy_denied")
         abort(403 if g.user or policy == "fail_closed" else 401)
-    audit("authorization", action, "allow", policy, getattr(g.user, "id", None))
+    audit_authorization(action, "allow", policy)
 
 
 def create_session(user):

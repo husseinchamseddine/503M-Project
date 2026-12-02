@@ -1,4 +1,5 @@
 """Endpoint-level checks using a disposable migrated PostgreSQL database."""
+import json
 import os
 import uuid
 import pytest
@@ -121,3 +122,28 @@ def test_order_ownership_and_transitions(shop):
     assert mutate(a['buyer'],'POST',bp+'/deliver',{}).json['order']['status'] == 'DELIVERED'
     assert mutate(a['buyer'],'POST',bp+'/deliver',{}).status_code == 403
     assert mutate(a['seller'],'DELETE',f'/api/seller/products/{pid}',{}).status_code == 409
+
+@pytest.mark.parametrize("path,method,data,kind,target,policy", [
+    ("/api/seller/products/{id}", "GET", None, "product", "product", "P1"),
+    ("/api/admin/sellers/{id}/verify", "POST", {}, "user", "draft", "RBAC"),
+    ("/api/seller/orders/{id}/ship", "POST", {}, "order", "order", "resource_unavailable"),
+])
+def test_authorization_audit_identifies_target(shop, caplog, path, method, data, kind, target, policy):
+    app, actors = shop
+    actor = actors["buyer"] if target == "draft" else actors["seller"]
+    ids = {"draft": actors["draft"][2], "order": 2**63 - 1}
+    if target == "product":
+        product = mutate(actors["draft"], "POST", "/api/seller/products", product_data())
+        ids["product"] = product.json["product"]["id"]
+    url = path.format(id=ids[target])
+    caplog.clear()
+    with caplog.at_level("INFO", logger=app.logger.name):
+        response = actor[0].open(url, method=method, json=data, headers=actor[1])
+    assert response.status_code == (404 if policy == "resource_unavailable" else 403)
+    event, = [event for entry in caplog.records if entry.message.startswith("{")
+              and (event := json.loads(entry.message))["event"] == "authorization"]
+    assert event["decision"] == "deny" and event["policy"] == policy
+    assert event["actor_id"] == actor[2]
+    assert event["resource_type"] == kind and event["resource"] == str(ids[target])
+    assert all(event[key] for key in ("action", "reason", "request_id", "time"))
+    assert actor[1]["X-CSRF-Token"] not in caplog.text

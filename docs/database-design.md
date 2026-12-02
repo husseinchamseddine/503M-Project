@@ -85,3 +85,9 @@ not delete data. The verification script performs positive and negative constrai
 inside rolled-back transactions; PostgreSQL sequences may advance. It does not prove
 application security, signature validation, workflow enforcement, or concurrency behavior.
 Schema constraints require actual PostgreSQL; SQLite is not a substitute for these tests.
+
+Migration `003_positive_coupon_discounts` removes zero-value coupons with no orders
+or redemptions and requires positive discount values on new writes. Referenced
+legacy zero-value coupons are retained, excluded from further use, and keep the
+new check in PostgreSQL's `NOT VALID` state until all rows satisfy it. The check
+still applies to new inserts and updates. The percentage remains `NUMERIC(7,4)`.

@@ -1,10 +1,13 @@
 """Tests operate only on the disposable database provided by test-auth.sh."""
+import pytest
+from sqlalchemy import func, select
+
 from app import db
 from app.security import auth
 from app.routes import checkout
-from app.models import Product
+from app.models import CheckoutRequest, Order, Product
 from test_catalog_orders_postgres import shop, mutate, product_data, PW
-from test_checkout_postgres import cart, make_product
+from test_checkout_postgres import cart, make_coupon, make_product
 
 
 def test_csrf_before_cart_loader(shop, monkeypatch):
@@ -60,3 +63,46 @@ def test_login_limit_and_invalid_json(shop, monkeypatch):
     for i in range(8):
         assert client.post('/api/auth/login',json={'email':email,'password':'wrong-password'}).status_code == 401
     assert client.post('/api/auth/login',json={'email':email,'password':'wrong-password'}).status_code == 429
+
+
+def test_csrf_is_bound_to_fixture_session(shop):
+    _, actors = shop
+    product = make_product(actors)
+    code, _ = make_coupon(actors)
+    buyer = actors["buyer"]
+    data = {"items": [{"product_id": product, "quantity": 1}], "coupon_code": code}
+    assert buyer[0].post("/api/coupons/validate", json=data, headers=actors["other"][1]).status_code == 403
+    assert mutate(buyer, "POST", "/api/coupons/validate", data).status_code == 200
+
+
+@pytest.mark.parametrize("route, limit", [("coupons/validate", 60), ("checkout", 30)])
+def test_cart_rate_limit_precedes_business_changes(shop, monkeypatch, route, limit):
+    app, actors = shop
+    fixed = auth.now()
+    monkeypatch.setattr(auth, "now", lambda: fixed)
+    calls = []
+    monkeypatch.setattr(checkout, "gateway_transport", lambda *_: calls.append(True))
+    buyer = actors["buyer"]
+    for _ in range(limit):
+        assert mutate(buyer, "POST", f"/api/{route}", {}).status_code == 400
+    assert mutate(buyer, "POST", f"/api/{route}", {}).status_code == 429
+    assert not calls
+    with app.app_context():
+        assert db.session.scalar(select(func.count()).select_from(CheckoutRequest).where(
+            CheckoutRequest.buyer_id == buyer[2])) == 0
+        assert db.session.scalar(select(func.count()).select_from(Order).where(
+            Order.buyer_id == buyer[2])) == 0
+
+
+def test_catalog_preserves_literal_punctuation_and_markup(shop):
+    _, actors = shop
+    name = "Collector's <b>edition</b>"
+    description = "Plain text & display punctuation"
+    product = make_product(actors, name=name, description=description)
+    response = actors["buyer"][0].get(f"/api/products/{product}")
+    assert response.status_code == 200
+    assert response.json["product"]["name"] == name
+    assert response.json["product"]["description"] == description
+    search = actors["buyer"][0].get("/api/products", query_string={"q": name})
+    assert search.status_code == 200
+    assert product in {item["id"] for item in search.json["products"]}

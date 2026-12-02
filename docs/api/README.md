@@ -18,3 +18,8 @@
 `bash scripts/test-payments.sh` runs the existing tests plus route/spec coverage and Swagger asset checks. `bash scripts/test-e2e.sh` creates two new disposable databases and a temporary gateway container on the existing Docker network. The marketplace Flask test client uses the real gateway HTTP transport, a fresh test signing key, and synthetic users/products. It tests decline, approval, coupon accounting, exact replay, cross-user access and delivery, then independently checks that the gateway created exactly two charges. The normal demo databases remain untouched. This is not a browser automation test or a test of the normal running marketplace Gunicorn worker.
 
 Swagger UI assets are pinned at build time and served locally; no public CDN, external validator or persistent Swagger authorization. The documentation is not a security boundary. Authorization is enforced by the same central policy as other marketplace endpoints. Local HTTP is for development only.
+
+Finance coupon creation requires a positive integer number of cents for fixed
+discounts, or a percentage greater than zero and at most 100. Percentage strings
+allow up to four decimal places. A positive discount may reduce the final
+checkout total to zero. The server caps discounts at the subtotal.

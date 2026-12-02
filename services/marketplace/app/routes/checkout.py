@@ -54,7 +54,7 @@ def create_coupon():
     fixed = percent = None
     if kind == 'FIXED' and 'percentage' not in data:
         fixed = data.get('fixed_cents')
-        if type(fixed) is not int or not 0 <= fixed <= 10**17:
+        if type(fixed) is not int or not 0 < fixed <= 10**17:
             abort(400, 'Invalid fixed discount')
     elif kind == 'PERCENT' and 'fixed_cents' not in data:
         raw = data.get('percentage')
@@ -62,7 +62,7 @@ def create_coupon():
         if not isinstance(raw, (str, int)) or isinstance(raw, bool) or not re.fullmatch(r'\d{1,3}(\.\d{1,4})?', str(raw)):
             abort(400, 'Invalid percentage')
         percent = Decimal(str(raw))
-        if not 0 <= percent <= 100:
+        if not 0 < percent <= 100:
             abort(400, 'Invalid percentage')
     else:
         abort(400, 'Invalid discount type or fields')
@@ -131,6 +131,8 @@ def load_cart(paying):
         abort(404, 'Product unavailable')
     sellers = {p.seller_id for p in products}
     if len(sellers) != 1:
+        audit('cart_validation', 'checkout' if paying else 'validate_coupon',
+              'deny', actor=actor.id, reason='mixed_seller_cart')
         abort(400, 'An order must contain products from one seller')
     g.products = products
     return {'seller_id':next(iter(sellers))}
@@ -157,7 +159,7 @@ def totals(lock=False):
             q = q.with_for_update().execution_options(populate_existing=True)
         c = db.session.scalar(q)
         timestamp = now()
-        if not c or not c.valid_from <= timestamp < c.valid_until or c.used_count >= c.max_uses or db.session.get(CouponRedemption, (c.id,g.user.id)):
+        if not c or c.fixed_cents == 0 or c.percentage == 0 or not c.valid_from <= timestamp < c.valid_until or c.used_count >= c.max_uses or db.session.get(CouponRedemption, (c.id,g.user.id)):
             abort(409, 'Coupon unavailable')
         discount = c.fixed_cents if c.discount_type == 'FIXED' else int((Decimal(subtotal)*c.percentage/100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
         discount = min(subtotal, discount)

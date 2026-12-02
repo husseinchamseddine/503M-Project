@@ -86,7 +86,7 @@ class Coupon(Base):
         CheckConstraint("creator_type = 'FINANCE'", name="ck_coupon_finance_only"),
         ForeignKeyConstraint(["created_by", "creator_type"], ["users.id", "users.account_type"], name="fk_coupon_finance"),
         CheckConstraint("code = upper(btrim(code)) AND length(code) > 0", name="ck_coupon_code"),
-        CheckConstraint("(discount_type = 'FIXED' AND fixed_cents IS NOT NULL AND fixed_cents >= 0 AND percentage IS NULL) OR (discount_type = 'PERCENT' AND percentage IS NOT NULL AND percentage BETWEEN 0 AND 100 AND fixed_cents IS NULL)", name="ck_coupon_discount"),
+        CheckConstraint("(discount_type = 'FIXED' AND fixed_cents IS NOT NULL AND fixed_cents > 0 AND percentage IS NULL) OR (discount_type = 'PERCENT' AND percentage IS NOT NULL AND percentage > 0 AND percentage <= 100 AND fixed_cents IS NULL)", name="ck_coupon_discount"),
         CheckConstraint("valid_until > valid_from", name="ck_coupon_dates"),
         CheckConstraint("max_uses > 0 AND used_count BETWEEN 0 AND max_uses", name="ck_coupon_usage"),
     )
