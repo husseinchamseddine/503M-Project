@@ -6,12 +6,12 @@ available through the Flask API and Swagger.
 
 ## Components
 
-| Directory | Responsibility |
-| --- | --- |
+| Directory               | Responsibility                                      |
+| ----------------------- | --------------------------------------------------- |
 | `services/marketplace/` | Flask marketplace API and centralized authorization |
-| `services/gateway/` | Independent Flask simulated payment service |
-| `frontend/` | React + Vite Buyer and Seller interface |
-| `docs/` | Architecture, threat model and requirements tracker |
+| `services/gateway/`     | Independent Flask simulated payment service         |
+| `frontend/`             | React + Vite Buyer and Seller interface             |
+| `docs/`                 | Architecture, threat model and requirements tracker |
 
 Both services have independent PostgreSQL instances. The gateway is Docker-network-internal; it is not exposed to the host by default. Separate Docker networks isolate frontend, payment and each database link.
 
@@ -27,6 +27,7 @@ bash scripts/setup.sh
 On a fresh checkout this generates independent local secrets, starts the databases, applies migrations, builds and starts the application, and seeds the demo data. New account passwords are written to `.local-demo-credentials.txt` (ignored by Git, mode 600). Existing `.env` values and database volumes are preserved; existing passwords are not reset. If using an existing database, retain its original database passwords. Do not run seeding on a production deployment. If demo identities were previously changed or suspended, inspect the seed command's error rather than deleting data.
 
 Use the default loopback URLs:
+
 - Frontend: http://localhost:5173
 - Marketplace API health: http://localhost:5000/api/health
 - Swagger UI: http://localhost:5000/api/docs
@@ -45,11 +46,13 @@ This example serves the frontend at http://localhost:15173 and Swagger at
 http://localhost:15000/api/docs.
 
 To stop the selected Compose project while retaining its named volumes:
+
 ```sh
 docker compose down
 ```
 
 To run the test suites and isolated cross-service smoke test:
+
 ```sh
 bash scripts/verify-schema.sh
 bash scripts/test-payments.sh
@@ -59,6 +62,7 @@ docker compose exec -T frontend npm run build
 ```
 
 To see logs:
+
 ```sh
 docker compose logs -f
 ```
@@ -74,23 +78,23 @@ contribution statement.
 
 ## Demo accounts and coupons
 
-| Account | Role |
-|---|---|
-| `admin@example.test` | Initial Admin; rotate email and password on first login |
-| `finance@example.test` | Finance Officer |
-| `buyer@example.test` | Buyer |
-| `verified@example.test` | Buyer and verified Seller |
-| `unverified@example.test` | Buyer and unverified Seller |
+| Account                   | Role                                                    |
+| ------------------------- | ------------------------------------------------------- |
+| `admin@example.test`      | Initial Admin; rotate email and password on first login |
+| `finance@example.test`    | Finance Officer                                         |
+| `buyer@example.test`      | Buyer                                                   |
+| `verified@example.test`   | Buyer and verified Seller                               |
+| `unverified@example.test` | Buyer and unverified Seller                             |
 
 `seed-accounts` prints randomly generated local passwords once at creation. Save them privately. It never resets existing accounts. Provide evaluator-specific demo credentials at submission through a secure handoff; never commit deployment passwords. Open the generated credential file locally to retrieve the password for each
 account. The Admin must replace both its email and password at first login.
 See the [Swagger role workflow](docs/api/README.md).
 
-| Coupon | Fresh-seed behavior |
-| --- | --- |
+| Coupon      | Fresh-seed behavior                                           |
+| ----------- | ------------------------------------------------------------- |
 | `WELCOME10` | Active 10% discount, up to 100 global uses and once per Buyer |
-| `EXPIRED10` | Expired 10% coupon for rejection checks |
-| `LASTUSE10` | Active 10% discount with one global use |
+| `EXPIRED10` | Expired 10% coupon for rejection checks                       |
+| `LASTUSE10` | Active 10% discount with one global use                       |
 
 The catalog seeds a published laptop with five units, published headphones
 with one unit, and two private Drafts. Use `TEST-APPROVE` and `TEST-DECLINE`
@@ -107,10 +111,3 @@ for simulated payments.
 - Admin/Finance Officer interfaces may remain API-only.
 - All endpoints need OpenAPI documentation.
 - A threat model with traceability and security tests is required.
-
-## Submission packaging
-
-Review `git status` before packaging. Include the source, OpenAPI specs, and
-companion security document. Keep the generated credential file, `.env`, and
-private keys outside version control. The requirements comparison records the
-credential handoff and other items to resolve with the evaluator.
